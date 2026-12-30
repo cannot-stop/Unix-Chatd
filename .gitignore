@@ -1,0 +1,19 @@
+# 编译产物
+build/
+bin/
+*.o
+*.d
+*.a
+
+# 运行时产物（测试用的随机文件可能几十 MB，绝对不能提交）
+downloads/
+shared/*.bin
+*.log
+
+# 编辑器 / 系统垃圾
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db

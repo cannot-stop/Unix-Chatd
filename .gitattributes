@@ -1,0 +1,15 @@
+# 统一换行符：仓库里一律保存 LF，谁 Clone 下来都是 LF
+* text=auto eol=lf
+
+# Linux 下要直接执行的脚本，绝不能被转成 CRLF
+*.sh       text eol=lf
+Makefile   text eol=lf
+*.c        text eol=lf
+*.h        text eol=lf
+*.md       text eol=lf
+
+# 二进制文件，不做任何换行转换
+*.pptx     binary
+*.xlsx     binary
+*.png      binary
+*.univer   binary
