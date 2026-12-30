@@ -43,11 +43,11 @@ static void prefork_child_main(const server_opts_t *o, int lfd, room_t *room)
                         o->threads, o->pool, o->delay_ms, o->heartbeat, 1) < 0)
         _exit(2);
 
-    LOGI(F_17, "prefork worker 启动: pid=%d 共享监听 fd=%d", (int)getpid(), lfd);
+    LOGI(F_17, "prefork worker started: pid=%d shared listen fd=%d", (int)getpid(), lfd);
 
     epoll_core_run(&ctx, &g_stop);
 
-    LOGI(F_17, "prefork worker 退出: pid=%d", (int)getpid());
+    LOGI(F_17, "prefork worker exited: pid=%d", (int)getpid());
     epoll_core_destroy(&ctx);
     _exit(0);
 }
@@ -57,7 +57,7 @@ static pid_t spawn_worker(const server_opts_t *o, int lfd, room_t *room)
     pid_t p = fork();
 
     if (p < 0) {
-        LOGE(F_03, "fork 失败: %s", strerror(errno));
+        LOGE(F_03, "fork failed: %s", strerror(errno));
         return -1;
     }
     if (p == 0)
@@ -87,20 +87,20 @@ int run_mode_prefork(const server_opts_t *o)
         return 1;
     }
 
-    LOGI(F_17, "prefork 模式启动: 预派生 %d 个 worker 进程, 共享监听 %s:%d",
+    LOGI(F_17, "prefork mode started: pre-forking %d workers sharing listen %s:%d",
          workers, o->ip ? o->ip : "0.0.0.0", o->port);
-    LOGI(F_03, "主进程 pid=%d 只负责监视子进程；聊天室状态放在共享内存中",
+    LOGI(F_03, "master pid=%d only supervises children; chat room state lives in shared memory",
          (int)getpid());
 
     for (i = 0; i < workers; i++) {
         pid_t p = spawn_worker(o, lfd, room);
         if (p > 0) {
             g_children[g_nchildren++] = p;
-            LOGI(F_17, "已派生 worker #%d pid=%d", i + 1, (int)p);
+            LOGI(F_17, "spawned worker #%d pid=%d", i + 1, (int)p);
         }
     }
     if (g_nchildren == 0) {
-        LOGE(F_03, "没有任何 worker 启动成功");
+        LOGE(F_03, "no worker could be started");
         close(lfd);
         room_destroy(room);
         return 1;
@@ -128,9 +128,9 @@ int run_mode_prefork(const server_opts_t *o)
                 }
             }
             if (WIFSIGNALED(st))
-                LOGW(F_03, "worker pid=%d 被信号 %d 终止", (int)p, WTERMSIG(st));
+                LOGW(F_03, "worker pid=%d killed by signal %d", (int)p, WTERMSIG(st));
             else
-                LOGW(F_03, "worker pid=%d 退出, 状态=%d", (int)p, WEXITSTATUS(st));
+                LOGW(F_03, "worker pid=%d exited, status=%d", (int)p, WEXITSTATUS(st));
 
             /* 该进程名下的连接要回收，否则共享内存里会残留僵尸连接 */
             room_reap_pid(room, (int)p);
@@ -143,7 +143,7 @@ int run_mode_prefork(const server_opts_t *o)
                     pid_t np = spawn_worker(o, lfd, room);
                     if (np > 0) {
                         g_children[found] = np;
-                        LOGI(F_17, "已重新派生子进程 pid=%d 顶替退出的 pid=%d",
+                        LOGI(F_17, "re-spawned child pid=%d to replace exited pid=%d",
                              (int)np, (int)p);
                     } else {
                         g_children[found] = 0;
@@ -152,13 +152,13 @@ int run_mode_prefork(const server_opts_t *o)
             }
         }
 
-        LOGD(F_03, "master 统计: 在线连接=%d 累计消息=%lld",
+        LOGD(F_03, "master stats: online=%d total_msgs=%lld",
              room_online_count(room), room_msg_count(room));
         sleep(1);
     }
 
     /* 通知所有 worker 退出 */
-    LOGI(F_03, "收到退出信号，正在终止 %d 个 worker", g_nchildren);
+    LOGI(F_03, "shutdown requested, terminating %d workers", g_nchildren);
     for (i = 0; i < g_nchildren; i++) {
         if (g_children[i] > 0)
             kill(g_children[i], SIGTERM);
@@ -172,6 +172,6 @@ int run_mode_prefork(const server_opts_t *o)
 
     close(lfd);
     room_destroy(room);
-    LOGI(F_17, "prefork 模式已退出");
+    LOGI(F_17, "prefork mode exited");
     return 0;
 }

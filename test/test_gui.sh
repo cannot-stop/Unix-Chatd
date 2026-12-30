@@ -17,45 +17,45 @@ pkill -x chatserver 2>/dev/null
 sleep 0.3
 rm -f "$SRVLOG" "$GUILOG"
 
-echo "== 1. 启动服务端 (thread 模式, 心跳 1s, 模拟延迟 5ms) =="
+echo "== 1. start server (thread mode, heartbeat 1s, simulated delay 5ms) =="
 ./bin/chatserver --mode=thread --port "$PORT" --heartbeat 1000 --delay 5 \
     >"$SRVLOG" 2>&1 </dev/null &
 SRV=$!
 sleep 1.5
 if ! kill -0 "$SRV" 2>/dev/null; then
-    echo "  [FAIL] 服务端启动失败"
+    echo "  [FAIL] server failed to start"
     cat "$SRVLOG"
     exit 1
 fi
-echo "  [OK] 服务端 pid=$SRV"
+echo "  [OK] server pid=$SRV"
 
-echo "== 2. 在伪终端里运行 ncurses 客户端并依次输入 /list /ping /quit =="
+echo "== 2. run the ncurses client inside a pty, typing /list /ping /quit =="
 printf '/list\n/ping\n/quit\n' >/tmp/uc-gui-in.txt
 TERM=xterm script -q -c "timeout 6 ./bin/chatclient -h 127.0.0.1 -p $PORT -n guitest" \
     "$GUILOG" </tmp/uc-gui-in.txt >/dev/null 2>&1
-echo "  chatclient 退出码=$?"
+echo "  chatclient exit code=$?"
 
-echo "== 3. 服务端日志里该客户端的痕迹 =="
+echo "== 3. traces of this client in the server log =="
 if grep -aq "guitest" "$SRVLOG"; then
     grep -a "guitest" "$SRVLOG" | head -5 | sed 's/^/  /'
 else
-    echo "  [FAIL] 服务端没有 guitest 的登录记录"
+    echo "  [FAIL] server has no login record for guitest"
 fi
 
-echo "== 4. 客户端全屏输出的可读文字 =="
-echo "  屏幕输出字节数: $(wc -c <"$GUILOG")"
+echo "== 4. readable text captured from the full-screen output =="
+echo "  screen output bytes: $(wc -c <"$GUILOG")"
 tr -c '[:print:]\n' ' ' <"$GUILOG" \
-    | grep -aoE "unix-chatd|guitest|在线用户|心跳|已连接|LOGIN|已退出" \
+    | grep -aoE "unix-chatd|guitest|online users|round-trip|connected|bye|LOGIN" \
     | sort | uniq -c | sed 's/^/  /'
 
-echo "== 5. 停止服务端 =="
+echo "== 5. stop server =="
 kill -TERM "$SRV" 2>/dev/null
 wait "$SRV" 2>/dev/null
-echo "  服务端已停止"
+echo "  server stopped"
 
 if grep -aq "guitest" "$SRVLOG"; then
-    echo "结论: 图形客户端启动、登录、命令交互均正常"
+    echo "conclusion: GUI client starts, logs in and handles commands correctly"
     exit 0
 fi
-echo "结论: 图形客户端未成功登录，请检查"
+echo "conclusion: GUI client did not log in, please check"
 exit 1

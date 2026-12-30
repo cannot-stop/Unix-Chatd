@@ -211,7 +211,7 @@ int main(int argc, char **argv)
             interval_ms = atoi(argv[++i]);
         else {
             fprintf(stderr,
-                "用法: %s [-h 主机] [-p 端口] [-c 并发客户端数] [-m 每个客户端消息数] [-i 消息间隔ms]\n",
+                "usage: %s [-h host] [-p port] [-c clients] [-m msgs_per_client] [-i interval_ms]\n",
                 argv[0]);
             return 2;
         }
@@ -237,14 +237,14 @@ int main(int argc, char **argv)
         cl[i].lat_samples = (long long *)calloc((size_t)(msgs > 0 ? msgs + 1 : 1), sizeof(long long));
     }
 
-    printf("==== 并发压测开始: 客户端=%d 每客户端消息=%d 间隔=%dms 目标=%s:%d ====\n",
+    printf("==== load test start: clients=%d msgs_per_client=%d interval=%dms target=%s:%d ====\n",
            nclients, msgs, interval_ms, host, port);
     fflush(stdout);
 
     t0 = now_ms();
     for (i = 0; i < nclients; i++) {
         if (pthread_create(&tids[i], NULL, client_thread, &cl[i]) != 0) {
-            fprintf(stderr, "创建线程失败\n");
+            fprintf(stderr, "failed to create thread\n");
             cl[i].errors++;
         }
     }
@@ -273,19 +273,19 @@ int main(int argc, char **argv)
                 all[an++] = cl[i].lat_samples[k];
         }
 
-        printf("==== 压测结束: 总耗时 %lld ms ====\n", t1 - t0);
-        printf("发送消息=%d  收到自己回显=%d  收到广播总数=%d  错误=%d\n",
+        printf("==== load test done: total %lld ms ====\n", t1 - t0);
+        printf("sent=%d echoes=%d broadcasts_received=%d errors=%d\n",
                total_sent, total_echo, total_rx, total_err);
         if (total_n > 0) {
             qsort(all, (size_t)an, sizeof(long long), cmp_ll);
-            printf("服务端往返延迟: min=%lldms avg=%.2fms p95=%lldms max=%lldms\n",
+            printf("round-trip latency: min=%lldms avg=%.2fms p95=%lldms max=%lldms\n",
                    lat_min, (double)lat_sum / (double)total_n,
                    an > 0 ? all[(int)(an * 0.95)] : 0, lat_max);
         } else {
-            printf("没有收到任何回显，请检查服务端是否正常运行\n");
+            printf("no echo received, please check the server\n");
         }
         if (t1 > t0)
-            printf("吞吐: %.1f 条消息/秒\n", (double)total_echo * 1000.0 / (double)(t1 - t0));
+            printf("throughput: %.1f messages/sec\n", (double)total_echo * 1000.0 / (double)(t1 - t0));
         free(all);
     }
 

@@ -46,7 +46,7 @@ static void room_lock(room_t *r)
     if (rc == EOWNERDEAD) {
         /* 上一个持锁进程异常退出，恢复一致性后继续使用 */
         pthread_mutex_consistent(&r->lock);
-        LOGW(F_07, "检测到互斥锁持有者崩溃，已恢复一致 (EOWNERDEAD)");
+        LOGW(F_07, "mutex owner died, consistency recovered (EOWNERDEAD)");
     }
 }
 
@@ -65,7 +65,7 @@ room_t *room_create(int max_clients, const char *mode_name)
     r = (room_t *)mmap(NULL, sizeof(room_t), PROT_READ | PROT_WRITE,
                        MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (r == MAP_FAILED) {
-        LOGE(F_18, "mmap 共享内存失败: %s", strerror(errno));
+        LOGE(F_18, "mmap shared memory failed: %s", strerror(errno));
         return NULL;
     }
     memset(r, 0, sizeof(*r));
@@ -81,7 +81,7 @@ room_t *room_create(int max_clients, const char *mode_name)
     rc = pthread_mutex_init(&r->lock, &attr);
     pthread_mutexattr_destroy(&attr);
     if (rc != 0) {
-        LOGE(F_07, "pthread_mutex_init 失败: %s", strerror(rc));
+        LOGE(F_07, "pthread_mutex_init failed: %s", strerror(rc));
         munmap(r, sizeof(room_t));
         return NULL;
     }
@@ -92,7 +92,7 @@ room_t *room_create(int max_clients, const char *mode_name)
     strncpy(r->mode, mode_name ? mode_name : "unknown", sizeof(r->mode) - 1);
     strncpy(r->file_dir, "shared", sizeof(r->file_dir) - 1);
 
-    LOGI(F_18, "聊天室共享状态已创建: 最大连接=%d 模式=%s", max_clients, r->mode);
+    LOGI(F_18, "chat room shared state created: max_clients=%d mode=%s", max_clients, r->mode);
     return r;
 }
 
@@ -320,18 +320,18 @@ size_t room_drain(room_t *r, int slot, char *buf, size_t bufsz)
 static void help_text(shm_client_t *me)
 {
     static const char *txt =
-        "SYS ================= 支持的命令 =================\n"
-        "SYS LOGIN <昵称>      登录聊天室\n"
-        "SYS SAY <内容>        发言（广播给所有人）\n"
-        "SYS LIST              查看在线用户\n"
-        "SYS WHOAMI            查看自己的会话信息\n"
-        "SYS STATS             查看服务器统计\n"
-        "SYS PING <标记>       心跳探测（同步/异步测试用）\n"
-        "SYS DL <文件名>       下载 shared/ 下的文件（sendfile 零拷贝）\n"
-        "SYS DLC <文件名>      同上但用 read/write 普通拷贝（性能对比）\n"
-        "SYS HELP              显示本帮助\n"
-        "SYS QUIT              退出\n"
-        "SYS =============================================\n";
+        "SYS ================ supported commands ================\n"
+        "SYS LOGIN <nick>      log in to the chat room\n"
+        "SYS SAY <text>        broadcast a message to everyone\n"
+        "SYS LIST              list online users\n"
+        "SYS WHOAMI            show your session info\n"
+        "SYS STATS             show server statistics\n"
+        "SYS PING <token>      heartbeat probe (sync/async test)\n"
+        "SYS DL <file>         download from shared/ (sendfile zero-copy)\n"
+        "SYS DLC <file>        same but read/write copy (for comparison)\n"
+        "SYS HELP              show this help\n"
+        "SYS QUIT              quit\n"
+        "SYS ====================================================\n";
     ring_push_str(me, txt);
 }
 
@@ -367,27 +367,27 @@ int room_handle_line(room_t *r, int slot, const char *line, room_action_t *act)
 
     if (strcasecmp(cmd, "LOGIN") == 0) {
         if (me->logged) {
-            snprintf(out, sizeof(out), "ERR 已经登录为 %s\n", me->nick);
+            snprintf(out, sizeof(out), "ERR already logged in as %s\n", me->nick);
             ring_push_str(me, out);
         } else if (!nick_ok(arg)) {
-            ring_push_str(me, "ERR 昵称非法（1~30 个可见字符，不能有空格）\n");
+            ring_push_str(me, "ERR invalid nick (1-30 printable chars, no spaces)\n");
         } else if (nick_taken(r, arg, slot)) {
-            ring_push_str(me, "ERR 昵称已被占用，请换一个\n");
+            ring_push_str(me, "ERR nick already taken, please choose another\n");
         } else {
             snprintf(me->nick, sizeof(me->nick), "%s", arg);
             me->logged = 1;
-            snprintf(out, sizeof(out), "SYS %s 进入聊天室\n", me->nick);
+            snprintf(out, sizeof(out), "SYS %s joined the chat room\n", me->nick);
             broadcast_locked(r, slot, out);
             snprintf(out, sizeof(out), "OK LOGIN %s\n", me->nick);
             ring_push_str(me, out);
             reply_userlist_locked(r, me);
-            LOGI(F_18, "用户 %s 登录成功 (slot=%d 进程=%d)", me->nick, slot, me->pid);
+            LOGI(F_18, "user %s logged in (slot=%d pid=%d)", me->nick, slot, me->pid);
         }
     } else if (strcasecmp(cmd, "SAY") == 0) {
         if (!me->logged) {
-            ring_push_str(me, "ERR 请先执行 LOGIN <昵称>\n");
+            ring_push_str(me, "ERR please LOGIN <nick> first\n");
         } else if (arg[0] == '\0') {
-            ring_push_str(me, "ERR SAY 后面需要消息内容\n");
+            ring_push_str(me, "ERR SAY needs a message body\n");
         } else {
             snprintf(out, sizeof(out), "MSG %s %s\n", me->nick, arg);
             broadcast_locked(r, -1, out);   /* 包含自己，客户端无需本地回显 */
@@ -396,12 +396,12 @@ int room_handle_line(room_t *r, int slot, const char *line, room_action_t *act)
         }
     } else if (strcasecmp(cmd, "LIST") == 0) {
         if (!me->logged)
-            ring_push_str(me, "ERR 请先执行 LOGIN <昵称>\n");
+            ring_push_str(me, "ERR please LOGIN <nick> first\n");
         else
             reply_userlist_locked(r, me);
     } else if (strcasecmp(cmd, "WHOAMI") == 0) {
         snprintf(out, sizeof(out), "OK WHOAMI nick=%s slot=%d pid=%d logged=%s\n",
-                 me->logged ? me->nick : "(未登录)", slot, (int)getpid(),
+                 me->logged ? me->nick : "(not logged in)", slot, (int)getpid(),
                  me->logged ? "yes" : "no");
         ring_push_str(me, out);
     } else if (strcasecmp(cmd, "STATS") == 0) {
@@ -419,19 +419,19 @@ int room_handle_line(room_t *r, int slot, const char *line, room_action_t *act)
         struct stat st;
 
         if (!me->logged) {
-            ring_push_str(me, "ERR 请先执行 LOGIN <昵称>\n");
+            ring_push_str(me, "ERR please LOGIN <nick> first\n");
         } else if (!filename_ok(arg)) {
-            ring_push_str(me, "ERR 文件名非法（不能含 / \\ .. 且不能以 . 开头）\n");
+            ring_push_str(me, "ERR invalid file name (no / \\ .. and must not start with .)\n");
         } else {
             snprintf(path, sizeof(path), "%s/%s", r->file_dir, arg);
             if (stat(path, &st) < 0) {
-                snprintf(out, sizeof(out), "ERR 文件不存在: %s\n", arg);
+                snprintf(out, sizeof(out), "ERR file not found: %s\n", arg);
                 ring_push_str(me, out);
             } else if (!S_ISREG(st.st_mode)) {
-                snprintf(out, sizeof(out), "ERR 不是普通文件: %s\n", arg);
+                snprintf(out, sizeof(out), "ERR not a regular file: %s\n", arg);
                 ring_push_str(me, out);
             } else if (st.st_size > ROOM_FILE_MAX) {
-                ring_push_str(me, "ERR 文件过大（上限 512MB）\n");
+                ring_push_str(me, "ERR file too large (limit 512MB)\n");
             } else {
                 /* 先发一行文件头，再让 I/O 层用 sendfile 或普通拷贝发数据 */
                 snprintf(out, sizeof(out), "FILE %s %lld\n", arg, (long long)st.st_size);
@@ -441,23 +441,23 @@ int room_handle_line(room_t *r, int slot, const char *line, room_action_t *act)
                 snprintf(act->file_path, sizeof(act->file_path), "%s", path);
                 act->file_size = (long long)st.st_size;
                 LOGI(is_copy ? F_05 : F_15,
-                     "准备向 %s 发送文件 %s (%lld 字节, %s)",
+                     "preparing to send %s to %s (%lld bytes, %s)",
                      me->nick, arg, (long long)st.st_size,
-                     is_copy ? "read/write 普通拷贝" : "sendfile 零拷贝");
+                     is_copy ? "read/write copy" : "sendfile zero-copy");
             }
         }
     } else if (strcasecmp(cmd, "HELP") == 0) {
         help_text(me);
     } else if (strcasecmp(cmd, "QUIT") == 0 || strcasecmp(cmd, "EXIT") == 0) {
         if (me->logged) {
-            snprintf(out, sizeof(out), "SYS %s 离开聊天室\n", me->nick);
+            snprintf(out, sizeof(out), "SYS %s left the chat room\n", me->nick);
             broadcast_locked(r, slot, out);
-            LOGI(F_18, "用户 %s 下线 (slot=%d)", me->nick, slot);
+            LOGI(F_18, "user %s logged out (slot=%d)", me->nick, slot);
         }
         ring_push_str(me, "OK BYE\n");
         act->disconnect = 1;
     } else {
-        snprintf(out, sizeof(out), "ERR 未知命令 '%s'，输入 HELP 查看帮助\n", cmd);
+        snprintf(out, sizeof(out), "ERR unknown command '%s', type HELP\n", cmd);
         ring_push_str(me, out);
         rc = 0;   /* 未知命令不算协议错误，保持连接 */
     }
@@ -506,7 +506,7 @@ int room_reap_pid(room_t *r, int dead_pid)
         if (!c->in_use || c->pid != dead_pid)
             continue;
         if (c->logged) {
-            snprintf(out, sizeof(out), "SYS %s 因所在进程退出而离线\n", c->nick);
+            snprintf(out, sizeof(out), "SYS %s went offline (owning process exited)\n", c->nick);
             broadcast_locked(r, i, out);
         }
         c->in_use = 0;
@@ -518,7 +518,7 @@ int room_reap_pid(room_t *r, int dead_pid)
     }
     room_unlock(r);
     if (n > 0)
-        LOGW(F_03, "已回收进程 %d 遗留的 %d 个连接", dead_pid, n);
+        LOGW(F_03, "dead process %d: reaped %d stale connections", dead_pid, n);
     return n;
 }
 

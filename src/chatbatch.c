@@ -56,7 +56,7 @@ int main(int argc, char **argv)
             wait_ms = atoi(argv[++i]);
         else {
             fprintf(stderr,
-                "用法: %s [-h 主机] [-p 端口] [-c 命令]... [-l 监听秒数] [-w 命令间隔毫秒]\n",
+                "usage: %s [-h host] [-p port] [-c command]... [-l listen_sec] [-w delay_ms]\n",
                 argv[0]);
             return 2;
         }
@@ -67,7 +67,7 @@ int main(int argc, char **argv)
 
     fd = connect_to_server(host, port);
     if (fd < 0) {
-        fprintf(stderr, "连接 %s:%d 失败: %s\n", host, port, strerror(errno));
+        fprintf(stderr, "connect %s:%d failed: %s\n", host, port, strerror(errno));
         return 1;
     }
     printf("#CONNECTED %s:%d\n", host, port);

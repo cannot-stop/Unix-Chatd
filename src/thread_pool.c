@@ -59,7 +59,7 @@ int thread_pool_init(thread_pool_t *tp, int nthreads)
     tp->nthreads = nthreads;
     tp->threads = (pthread_t *)calloc((size_t)nthreads, sizeof(pthread_t));
     if (!tp->threads) {
-        LOGE(F_09, "线程池内存分配失败");
+        LOGE(F_09, "thread pool: out of memory");
         return -1;
     }
     pthread_mutex_init(&tp->lock, NULL);
@@ -68,12 +68,12 @@ int thread_pool_init(thread_pool_t *tp, int nthreads)
 
     for (i = 0; i < nthreads; i++) {
         if (pthread_create(&tp->threads[i], NULL, worker_main, tp) != 0) {
-            LOGE(F_02, "pthread_create 失败: %s", strerror(errno));
+            LOGE(F_02, "pthread_create failed: %s", strerror(errno));
             tp->nthreads = i;
             return -1;
         }
     }
-    LOGI(F_09, "线程池启动: %d 个工作线程已就绪", nthreads);
+    LOGI(F_09, "thread pool started: %d worker threads ready", nthreads);
     return 0;
 }
 
@@ -85,7 +85,7 @@ int thread_pool_push(thread_pool_t *tp, tp_task_fn fn, void *arg)
         return -1;
     t = (tp_task_t *)malloc(sizeof(*t));
     if (!t) {
-        LOGE(F_09, "任务节点分配失败");
+        LOGE(F_09, "thread pool: cannot allocate task node");
         return -1;
     }
     t->fn = fn;
@@ -150,7 +150,7 @@ void thread_pool_stats(thread_pool_t *tp, char *out, size_t outsz)
     if (!tp || !out || outsz == 0)
         return;
     pthread_mutex_lock(&tp->lock);
-    snprintf(out, outsz, "线程=%d 队列=%d 峰值队列=%d 执行中=%d 已完成=%llu",
+    snprintf(out, outsz, "threads=%d queue=%d peak_queue=%d running=%d done=%llu",
              tp->nthreads, tp->qlen, tp->max_qlen, tp->running, tp->done_cnt);
     pthread_mutex_unlock(&tp->lock);
 }

@@ -15,28 +15,28 @@
 static void usage(const char *prog)
 {
     fprintf(stderr,
-        "\n用法: %s [选项]\n\n"
-        "运行模式 (--mode):\n"
-        "  thread     单进程 + epoll 异步网络 + 线程池 + 连接池 (默认)\n"
-        "  sync       阻塞式同步网络 + 一连接一线程\n"
-        "  prefork    预派生多进程，子进程共享监听套接字\n"
-        "  procpool   进程池，主进程 accept 后用 SCM_RIGHTS 派发 fd\n\n"
-        "选项:\n"
-        "  -M, --mode MODE        运行模式\n"
-        "  -p, --port PORT        监听端口 (默认 9000)\n"
-        "  -i, --ip ADDR          监听地址 (默认 0.0.0.0)\n"
-        "  -t, --threads N        线程池线程数 (默认 4, 0 表示只用 I/O 线程)\n"
-        "  -w, --workers N        worker 子进程数 (默认 4)\n"
-        "  -c, --pool N           连接池容量 (默认 128)\n"
-        "  -d, --delay MS         模拟处理延迟毫秒数 (默认 0)\n"
-        "  -H, --heartbeat MS     心跳间隔毫秒 (默认 5000, 0 关闭)\n"
-        "  -m, --maxclients N     聊天室最大连接数 (默认 256)\n"
-        "  -f, --filedir DIR      文件下载目录 (默认 shared)\n"
-        "      --list             打印特性覆盖清单后退出\n"
-        "  -v, --verbose          输出 DEBUG 级日志（含每条连接/每轮统计）\n"
-        "  -q, --quiet            只输出错误日志\n"
-        "  -h, --help             显示本帮助\n\n"
-        "示例:\n"
+        "\nUsage: %s [options]\n\n"
+        "Run modes (--mode):\n"
+        "  thread     epoll async network + thread pool + conn pool (default)\n"
+        "  sync       blocking sync network + one thread per connection\n"
+        "  prefork    pre-forked processes sharing the listen socket\n"
+        "  procpool   process pool: master accepts, dispatches fd via SCM_RIGHTS\n\n"
+        "Options:\n"
+        "  -M, --mode MODE        run mode\n"
+        "  -p, --port PORT        listen port (default 9000)\n"
+        "  -i, --ip ADDR          listen address (default 0.0.0.0)\n"
+        "  -t, --threads N        thread pool size (default 4, 0 = I/O thread only)\n"
+        "  -w, --workers N        number of worker processes (default 4)\n"
+        "  -c, --pool N           connection pool capacity (default 128)\n"
+        "  -d, --delay MS         simulated processing delay in ms (default 0)\n"
+        "  -H, --heartbeat MS     heartbeat interval in ms (default 5000, 0 = off)\n"
+        "  -m, --maxclients N     max connections in the room (default 256)\n"
+        "  -f, --filedir DIR      directory served by DL (default shared)\n"
+        "      --list             print the feature coverage list and exit\n"
+        "  -v, --verbose          print DEBUG logs (per connection, per round)\n"
+        "  -q, --quiet            print errors only\n"
+        "  -h, --help             show this help\n\n"
+        "Examples:\n"
         "  %s --mode=thread --port 9000 --threads 4\n"
         "  %s --mode=prefork --workers 4 --port 9000\n"
         "  %s --mode=procpool --workers 4 --port 9000\n"
@@ -53,7 +53,7 @@ static void need_val(const char *opt, char **val, int *i, int argc, char **argv,
         *val = argv[++*i];
         return;
     }
-    fprintf(stderr, "错误: 选项 %s 缺少参数\n", opt);
+    fprintf(stderr, "error: option %s needs a value\n", opt);
     usage(prog);
     exit(2);
 }
@@ -127,7 +127,7 @@ int main(int argc, char **argv)
             usage(prog);
             return 0;
         } else {
-            fprintf(stderr, "错误: 未知选项 %s\n", a);
+            fprintf(stderr, "error: unknown option %s\n", a);
             usage(prog);
             return 2;
         }
@@ -141,7 +141,7 @@ int main(int argc, char **argv)
     }
 
     if (o.port <= 0 || o.port > 65535) {
-        fprintf(stderr, "错误: 端口 %d 非法\n", o.port);
+        fprintf(stderr, "error: invalid port %d\n", o.port);
         return 2;
     }
     if (o.pool > ROOM_MAX_CLIENTS)
@@ -158,7 +158,7 @@ int main(int argc, char **argv)
     if (strcmp(o.mode, "procpool") == 0)
         return run_mode_procpool(&o);
 
-    fprintf(stderr, "错误: 未知模式 '%s'\n", o.mode);
+    fprintf(stderr, "error: unknown mode '%s'\n", o.mode);
     usage(prog);
     return 2;
 }

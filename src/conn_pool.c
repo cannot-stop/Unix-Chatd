@@ -18,7 +18,7 @@ int conn_pool_init(conn_pool_t *p, int capacity)
 
     p->items = (conn_t *)calloc((size_t)capacity, sizeof(conn_t));
     if (!p->items) {
-        LOGE(F_06, "连接池内存分配失败");
+        LOGE(F_06, "conn pool: out of memory");
         return -1;
     }
     p->capacity = capacity;
@@ -40,7 +40,7 @@ int conn_pool_init(conn_pool_t *p, int capacity)
     pthread_mutex_init(&p->lock, NULL);
     pthread_cond_init(&p->cond, NULL);
 
-    LOGI(F_06, "连接池初始化完成: 预分配 %d 个连接对象, 单个 %d 字节, 共 %d 字节",
+    LOGI(F_06, "conn pool ready: %d conn objects pre-allocated, %d bytes each, %d bytes total",
          capacity, (int)sizeof(conn_t), (int)(capacity * sizeof(conn_t)));
     return 0;
 }
@@ -132,7 +132,7 @@ conn_t *conn_pool_acquire(conn_pool_t *p, int timeout_ms)
                 if (p->free_list == NULL) {
                     p->miss_cnt++;
                     pthread_mutex_unlock(&p->lock);
-                    LOGW(F_08, "连接池已满，等待 %dms 超时后返回失败", timeout_ms);
+                    LOGW(F_08, "conn pool exhausted: timed out after %d ms", timeout_ms);
                     return NULL;
                 }
                 break;
@@ -197,6 +197,6 @@ void conn_pool_stats(conn_pool_t *p, char *out, size_t outsz)
     pthread_mutex_unlock(&p->lock);
 
     snprintf(out, outsz,
-             "容量=%d 借出=%d 空闲=%d 等待中=%d acquire=%llu release=%llu 复用=%llu 失败=%llu",
+             "capacity=%d in_use=%d free=%d waiting=%d acquire=%llu release=%llu reuse=%llu miss=%llu",
              p->capacity, in_use, p->capacity - in_use, waiting, acq, rel, reuse, miss);
 }

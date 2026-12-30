@@ -130,8 +130,8 @@ static void ui_status(const char *hint)
     size_t i;
 
     snprintf(bar, sizeof(bar),
-             " 昵称:%-10s 服务器:%s:%-5d 在线:%-3d 心跳:%-4d 消息:%-4d %s",
-             g_cli.nick[0] ? g_cli.nick : "(未登录)",
+             " nick:%-10s server:%s:%-5d online:%-3d hb:%-4d msgs:%-4d %s",
+             g_cli.nick[0] ? g_cli.nick : "(not logged in)",
              g_cli.host, g_cli.port, g_cli.online, g_cli.hb_seq,
              g_cli.msg_count, hint ? hint : "");
     for (i = strlen(bar); i < (size_t)COLS && i + 1 < sizeof(bar); i++)
@@ -187,7 +187,7 @@ static void net_send_line(const char *line)
     /* 写操作短暂切回阻塞模式，保证一条命令完整写出去 */
     set_blocking(g_cli.fd);
     if (write_all(g_cli.fd, buf, (size_t)len) != len) {
-        ui_msg("*** 发送失败，连接已断开", CP_ERR);
+        ui_msg("*** send failed, connection closed", CP_ERR);
         g_cli.connected = 0;
     }
     set_nonblocking(g_cli.fd);
@@ -195,14 +195,14 @@ static void net_send_line(const char *line)
 
 static void cmd_help(void)
 {
-    ui_msg("---- 客户端命令 ----", CP_SYS);
-    ui_msg("直接输入文字 + 回车  : 发送聊天消息 (SAY)", CP_SYS);
-    ui_msg("/login 昵称 或 /nick  : 登录", CP_SYS);
-    ui_msg("/list /who /stats     : 在线列表 / 我的信息 / 服务器统计", CP_SYS);
-    ui_msg("/ping                 : 测一次往返延迟", CP_SYS);
-    ui_msg("/dl 文件名            : 下载 shared/ 下的文件 (sendfile 零拷贝)", CP_SYS);
-    ui_msg("/dlc 文件名           : 同上，但服务器用 read/write 拷贝 (对比)", CP_SYS);
-    ui_msg("/help /quit           : 帮助 / 退出", CP_SYS);
+    ui_msg("---- client commands ----", CP_SYS);
+    ui_msg("type text + Enter     : send a chat message (SAY)", CP_SYS);
+    ui_msg("/login <nick> or /nick: log in", CP_SYS);
+    ui_msg("/list /who /stats     : online list / my info / server stats", CP_SYS);
+    ui_msg("/ping                 : measure round-trip latency", CP_SYS);
+    ui_msg("/dl <file>            : download from shared/ (sendfile zero-copy)", CP_SYS);
+    ui_msg("/dlc <file>           : same, but read/write copy (comparison)", CP_SYS);
+    ui_msg("/help /quit           : help / quit", CP_SYS);
 }
 
 static void cmd_submit(const char *line)
@@ -240,7 +240,7 @@ static void cmd_submit(const char *line)
             net_send_line("QUIT");
             g_cli.quit_sent = 1;
         } else {
-            ui_msg("*** 未知客户端命令，输入 /help 查看", CP_ERR);
+            ui_msg("*** unknown client command, type /help", CP_ERR);
         }
         return;
     }
@@ -291,21 +291,21 @@ static void handle_line(char *line)
         char shown[ROOM_LINE_MAX + 64];
         const char *sp = strchr(p, ' ');
         g_cli.online = n;
-        snprintf(shown, sizeof(shown), "在线用户(%d): %s", n, sp ? sp + 1 : "");
+        snprintf(shown, sizeof(shown), "online users(%d): %s", n, sp ? sp + 1 : "");
         ui_msg(shown, CP_SYS);
     } else if (strncmp(line, "PONG ", 5) == 0) {
         char shown[ROOM_LINE_MAX + 64];
         g_cli.ping_rtt = now_ms() - g_cli.ping_sent_ms;
-        snprintf(shown, sizeof(shown), "心跳往返延迟 = %lld ms (token=%.400s)",
+        snprintf(shown, sizeof(shown), "round-trip latency = %lld ms (token=%.400s)",
                  g_cli.ping_rtt, line + 5);
         ui_msg(shown, CP_OK);
     } else if (strncmp(line, "HB ", 3) == 0) {
         /* HB <uptime_ms> <seq> —— 服务器心跳，只更新状态栏 */
         sscanf(line + 3, "%lld %d", &g_cli.hb_up, &g_cli.hb_seq);
-        ui_status("服务器心跳正常");
+        ui_status("server heartbeat OK");
     } else if (strncmp(line, "STATS ", 6) == 0) {
         char shown[ROOM_LINE_MAX + 64];
-        snprintf(shown, sizeof(shown), "服务器统计: %s", line + 6);
+        snprintf(shown, sizeof(shown), "server stats: %s", line + 6);
         ui_msg(shown, CP_SYS);
     } else if (strncmp(line, "FILE ", 5) == 0) {
         char name[256];
@@ -325,7 +325,7 @@ static void dl_begin(const char *name, long long size)
     snprintf(path, sizeof(path), "%s/%s", DL_DIR, name);
     g_cli.dl_fp = fopen(path, "wb");
     if (!g_cli.dl_fp) {
-        ui_msg("*** 无法创建本地文件，下载取消", CP_ERR);
+        ui_msg("*** cannot create local file, download cancelled", CP_ERR);
         return;
     }
     g_cli.dl_active = 1;
@@ -336,7 +336,7 @@ static void dl_begin(const char *name, long long size)
 
     {
         char msg[1024];
-        snprintf(msg, sizeof(msg), "开始接收文件 %s (%lld 字节) -> %s", name, size, path);
+        snprintf(msg, sizeof(msg), "receiving %s (%lld bytes) -> %s", name, size, path);
         ui_msg(msg, CP_SYS);
     }
 }
@@ -354,7 +354,7 @@ static void dl_finish(void)
     if (el <= 0)
         el = 1;
     mbps = ((double)g_cli.dl_got / (1024.0 * 1024.0)) / ((double)el / 1000.0);
-    snprintf(msg, sizeof(msg), "文件接收完成: %s 共 %lld 字节 耗时 %lldms 速率 %.2f MB/s",
+    snprintf(msg, sizeof(msg), "download done: %s %lld bytes in %lldms (%.2f MB/s)",
              g_cli.dl_name, g_cli.dl_got, el, mbps);
     ui_msg(msg, CP_OK);
     g_cli.dl_active = 0;
@@ -377,7 +377,7 @@ static void net_read(void)
             g_cli.inlen += (size_t)n;
         } else if (n == 0) {
             g_cli.connected = 0;
-            ui_msg("*** 服务器关闭了连接", CP_ERR);
+            ui_msg("*** server closed the connection", CP_ERR);
             return;
         } else {
             if (errno == EINTR)
@@ -454,7 +454,7 @@ int main(int argc, char **argv)
         else if ((!strcmp(argv[i], "-n") || !strcmp(argv[i], "--nick")) && i + 1 < argc)
             snprintf(nick, sizeof(nick), "%s", argv[++i]);
         else {
-            fprintf(stderr, "用法: %s [-h 主机] [-p 端口] [-n 昵称]\n", argv[0]);
+            fprintf(stderr, "usage: %s [-h host] [-p port] [-n nick]\n", argv[0]);
             return 2;
         }
     }
@@ -468,7 +468,7 @@ int main(int argc, char **argv)
 
     g_cli.fd = connect_to_server(host, port);
     if (g_cli.fd < 0) {
-        fprintf(stderr, "连接 %s:%d 失败: %s\n", host, port, strerror(errno));
+        fprintf(stderr, "connect %s:%d failed: %s\n", host, port, strerror(errno));
         return 1;
     }
     set_nonblocking(g_cli.fd);
@@ -476,16 +476,16 @@ int main(int argc, char **argv)
 
     ui_init();
     ui_layout();
-    ui_status("已连接");
-    ui_msg("=== unix-chatd ncurses 客户端 ===", CP_SYS);
-    ui_msg("输入 /help 查看命令，直接打字回车即可发送消息", CP_SYS);
+    ui_status("connected");
+    ui_msg("=== unix-chatd ncurses client ===", CP_SYS);
+    ui_msg("type /help for commands; type a line and press Enter to chat", CP_SYS);
 
     if (g_cli.nick[0]) {
         char cmd[128];
         snprintf(cmd, sizeof(cmd), "LOGIN %s", g_cli.nick);
         net_send_line(cmd);
     } else {
-        ui_msg("请先输入 /login 你的昵称 登录聊天室", CP_SYS);
+        ui_msg("please type /login <nick> to join the chat room", CP_SYS);
     }
 
     input[0] = '\0';
@@ -625,6 +625,6 @@ int main(int argc, char **argv)
 #endif
     if (g_cli.fd >= 0)
         close(g_cli.fd);
-    printf("已退出。接收消息 %d 条。\n", g_cli.msg_count);
+    printf("bye. received %d messages.\n", g_cli.msg_count);
     return 0;
 }

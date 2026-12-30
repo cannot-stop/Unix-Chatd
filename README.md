@@ -175,7 +175,7 @@ make
 | `↑` `↓` | 历史命令 |
 | `/quit` 或 Ctrl+D | 退出 |
 
-下载的文件保存在 `downloads/` 目录，完成后会显示：`文件接收完成: xxx 共 N 字节 耗时 Xms 速率 Y MB/s`。
+下载的文件保存在 `downloads/` 目录，完成后会显示：`download done: xxx N bytes in Xms (Y MB/s)`。
 
 ### 5.2 批处理客户端（自动化测试）
 
@@ -195,10 +195,10 @@ make
 输出示例：
 
 ```
-==== 压测结束: 总耗时 1284 ms ====
-发送消息=1000  收到自己回显=1000  收到广播总数=50100  错误=0
-服务端往返延迟: min=1ms avg=2.35ms p95=6ms max=31ms
-吞吐: 778.8 条消息/秒
+==== load test done: total 1284 ms ====
+sent=1000 echoes=1000 broadcasts_received=50100 errors=0
+round-trip latency: min=1ms avg=2.35ms p95=6ms max=31ms
+throughput: 778.8 messages/sec
 ```
 
 ---
@@ -244,22 +244,22 @@ make
 | 序号 | 技术要求 | 等级 | 实现位置 | 怎么看到效果 |
 |---|---|---|---|---|
 | 1 | UNIX 系统下可编译运行 | 及格 | 全部；`Makefile` | `make` 无警告编译，Ubuntu 直接运行 |
-| 2 | 代码中包含多线程部分 | 中 | `thread_pool.c` `pthread_create`；`mode_sync.c` 每连接一线程 | 启动日志"线程池启动: N 个工作线程已就绪" |
+| 2 | 代码中包含多线程部分 | 中 | `thread_pool.c` `pthread_create`；`mode_sync.c` 每连接一线程 | 启动日志"thread pool started: N worker threads ready" |
 | 3 | 代码中包含多进程部分 | 中 | `mode_prefork.c` `mode_procpool.c` 的 `fork()` | 模式 `prefork` / `procpool`，`ps -ef` 能看到多个子进程 |
-| 4 | 同步网络代码实现 | 中 | `mode_sync.c`：阻塞 `accept`/`read`/`write` + `poll` | `--mode=sync`，日志打印"同步网络服务已启动" |
-| 5 | 异步网络代码实现 | 中 | `epoll_core.c`：非阻塞 socket + `epoll_wait` | `--mode=thread`，日志打印"异步网络就绪" |
-| 6 | 连接池功能实现 | 中 | `conn_pool.c`：预分配 N 个 conn，`acquire`/`release` | 启动日志"连接池初始化完成: 预分配 128 个连接对象" |
-| 7 | 使用锁（互斥锁等） | 中 | `conn_pool.c` `pthread_mutex_lock`；`room.c` 进程间互斥锁 | 日志统计里"连接池: 容量=128 借出=… 空闲=…" |
+| 4 | 同步网络代码实现 | 中 | `mode_sync.c`：阻塞 `accept`/`read`/`write` + `poll` | `--mode=sync`，日志打印"sync network server started" |
+| 5 | 异步网络代码实现 | 中 | `epoll_core.c`：非阻塞 socket + `epoll_wait` | `--mode=thread`，日志打印"async network ready" |
+| 6 | 连接池功能实现 | 中 | `conn_pool.c`：预分配 N 个 conn，`acquire`/`release` | 启动日志"conn pool ready: 128 conn objects pre-allocated" |
+| 7 | 使用锁（互斥锁等） | 中 | `conn_pool.c` `pthread_mutex_lock`；`room.c` 进程间互斥锁 | 日志统计里"conn_pool: capacity=128 in_use=… free=…" |
 | 8 | 使用条件变量 | 中 | `conn_pool.c` `pthread_cond_timedwait/signal`；`thread_pool.c` `pthread_cond_wait` | 连接池满时日志"连接池已满，等待 …ms 超时" |
-| 9 | 实现线程池 | 良 | `thread_pool.c`，`--threads N` | 日志"线程=4 队列=… 执行中=… 已完成=…" |
-| 10 | 实现进程池 | 良 | `mode_procpool.c`，master `accept` 后 `sendmsg(SCM_RIGHTS)` 派发 fd | `--mode=procpool --workers 4`，日志"连接 fd=… 已通过 SCM_RIGHTS 派发给 worker pid=…" |
+| 9 | 实现线程池 | 良 | `thread_pool.c`，`--threads N` | 日志"threads=4 queue=… running=… done=…" |
+| 10 | 实现进程池 | 良 | `mode_procpool.c`，master `accept` 后 `sendmsg(SCM_RIGHTS)` 派发 fd | `--mode=procpool --workers 4`，日志"connection fd=… dispatched to worker pid=… via SCM_RIGHTS" |
 | 11 | 图形界面（ncurses） | 良 | `chatclient.c`，窗口/颜色/状态栏/滚动/历史 | 运行 `./bin/chatclient` |
 | 12 | 延时代码（模拟延迟、心跳） | 良 | `--delay MS` 在 `epoll_core.c` 工作任务里 `usleep`；`room_heartbeat()` 周期推送 `HB` | `--delay 50` 后压测延迟 ≥ 50ms；客户端状态栏心跳计数递增 |
 | 13 | 连接池考虑同步机制（线程安全） | 良 | `conn_pool.c` 所有计数都在锁内更新；`pthread_mutexattr_setpshared` 让锁跨进程可用 | 压测后统计自洽：`release == acquire` |
-| 14 | 连接池考虑互斥机制（避免竞态） | 良 | 一个 conn 对象同一时刻只被一个线程持有；环形缓冲读写全部在锁内；健壮互斥锁 `PTHREAD_MUTEX_ROBUST` | 多进程模式下 `kill -9` 一个 worker，主进程日志"已回收进程 … 遗留的 … 个连接" |
-| 15 | 使用 sendfile 实现零拷贝传输 | 优 | `epoll_core.c: core_send_file()`、`mode_sync.c: sync_send_file()` | `/dl 文件`，服务端日志"文件传输完成: … 方式=sendfile() 零拷贝"；`bash test/demo_evidence.sh` 第 2 节用 strace 统计系统调用次数对比 |
-| 16 | 使用 epoll 实现高效 I/O 多路复用 | 优 | `epoll_core.c`: `epoll_create1/epoll_ctl/epoll_wait` | 所有非 sync 模式的日志都以 `[F16-epoll多路复用]` 打印 |
-| 17 | 使用 prefork 模型（预派生子进程） | 优 | `mode_prefork.c`：主进程先 `fork` N 个 worker，共享监听 fd + `EPOLLEXCLUSIVE` | `--mode=prefork`，日志"prefork 模式启动: 预派生 4 个 worker 进程" |
+| 14 | 连接池考虑互斥机制（避免竞态） | 良 | 一个 conn 对象同一时刻只被一个线程持有；环形缓冲读写全部在锁内；健壮互斥锁 `PTHREAD_MUTEX_ROBUST` | 多进程模式下 `kill -9` 一个 worker，主进程日志"dead process …: reaped … stale connections" |
+| 15 | 使用 sendfile 实现零拷贝传输 | 优 | `epoll_core.c: core_send_file()`、`mode_sync.c: sync_send_file()` | `/dl 文件`，服务端日志"file transfer done: … method=sendfile() zero-copy"；`bash test/demo_evidence.sh` 第 2 节用 strace 统计系统调用次数对比 |
+| 16 | 使用 epoll 实现高效 I/O 多路复用 | 优 | `epoll_core.c`: `epoll_create1/epoll_ctl/epoll_wait` | 所有非 sync 模式的日志都以 `[F16-epoll]` 打印 |
+| 17 | 使用 prefork 模型（预派生子进程） | 优 | `mode_prefork.c`：主进程先 `fork` N 个 worker，共享监听 fd + `EPOLLEXCLUSIVE` | `--mode=prefork`，日志"prefork mode started: pre-forking 4 workers" |
 | 18 | 多模块结合（线程池+聊天室+连接池） | 优 | `epoll_core.c` 把 epoll + 线程池 + 连接池 + 聊天室整合在一起 | `--mode=thread`，每 5 秒打印一次综合统计 |
 
 **等级对照**：18 项全部实现 ⇒
@@ -286,15 +286,15 @@ bash test/test.sh          # 或者 make test
 
 ```
 ======================================================
- unix-chatd 自动化测试开始
+ unix-chatd automated test start
 ======================================================
   ---- 模式 thread (端口 19001) ----
-    服务端已启动: mode=thread port=19001 pid=12345
-    [PASS] 登录成功 (OK LOGIN)
+    server started: mode=thread port=19001 pid=12345
+    [PASS] login ok (OK LOGIN)
     [PASS] 消息回显给自己 (MSG)
     ...
 ======================================================
- 测试结果: PASS=103  FAIL=0
+ result: PASS=103  FAIL=0
 ======================================================
 ```
 

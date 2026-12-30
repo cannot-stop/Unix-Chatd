@@ -60,32 +60,32 @@ void fmt_now(char *buf, size_t n)
 void feature_banner(const char *mode)
 {
     static const char *rows[][2] = {
-        { F_01,  "gcc -Wall 编译通过，Ubuntu 原生运行" },
-        { F_02,  "pthread 创建多线程（线程池/同步模式每连接线程）" },
-        { F_03,  "fork 创建多进程（prefork / 进程池 worker）" },
-        { F_04,  "--mode=sync 阻塞 socket 同步网络服务" },
-        { F_05,  "--mode=thread 非阻塞 socket + epoll 异步网络服务" },
-        { F_06,  "连接池：预分配 conn 对象，acquire/release 复用" },
-        { F_07,  "pthread_mutex_lock 保护连接池与聊天室共享状态" },
-        { F_08,  "pthread_cond_timedwait 在池空时等待、归还时唤醒" },
-        { F_09,  "线程池：任务队列 + 工作线程并行处理请求" },
-        { F_10,  "进程池：master accept 后通过 SCM_RIGHTS 派发 fd" },
-        { F_11,  "ncurses 聊天客户端 chatclient（窗口/颜色/状态栏）" },
-        { F_12,  "heartbeat 心跳推送 + --delay 模拟网络/处理延迟" },
-        { F_13,  "连接池统计量加锁更新，多线程安全" },
-        { F_14,  "连接池互斥使用，杜绝重复分配竞态" },
-        { F_15,  "sendfile() 零拷贝发送文件（--copy 可对比普通拷贝）" },
-        { F_16,  "epoll_create1 / epoll_wait 高效 I/O 多路复用" },
-        { F_17,  "--mode=prefork 主进程预派生 worker 共享监听套接字" },
-        { F_18,  "线程池 + 聊天室 + 连接池 + epoll 多模块整合" },
+        { F_01,  "gcc -Wall clean build, runs natively on Ubuntu" },
+        { F_02,  "pthread: thread pool + one thread per connection" },
+        { F_03,  "fork: prefork workers and process pool workers" },
+        { F_04,  "--mode=sync: blocking-socket synchronous server" },
+        { F_05,  "--mode=thread: non-blocking sockets + epoll" },
+        { F_06,  "conn pool: pre-allocated conn objects, acquire/release" },
+        { F_07,  "pthread_mutex_lock guards pool and chat room state" },
+        { F_08,  "pthread_cond_timedwait waits when empty, signal wakes" },
+        { F_09,  "thread pool: task queue + worker threads" },
+        { F_10,  "process pool: master accepts, passes fd via SCM_RIGHTS" },
+        { F_11,  "ncurses client: windows / colors / status bar / history" },
+        { F_12,  "heartbeat push + --delay simulated latency" },
+        { F_13,  "pool counters updated under the mutex (thread safe)" },
+        { F_14,  "a conn is owned by one thread at a time (no race)" },
+        { F_15,  "sendfile() zero-copy transfer (DLC compares read/write)" },
+        { F_16,  "epoll_create1 / epoll_ctl / epoll_wait multiplexing" },
+        { F_17,  "--mode=prefork: pre-forked workers share listen socket" },
+        { F_18,  "epoll + thread pool + conn pool + chat room combined" },
     };
     int i;
 
-    fprintf(stderr, "\n================ 特性覆盖清单（对应《自查表》）================\n");
+    fprintf(stderr, "\n============= Feature coverage (self-check list) =============\n");
     for (i = 0; i < ARRAY_LEN(rows); i++)
         fprintf(stderr, "  [x] %-22s %s\n", rows[i][0], rows[i][1]);
-    fprintf(stderr, "  当前运行模式: %s\n", mode ? mode : "(未指定)");
-    fprintf(stderr, "================================================================\n\n");
+    fprintf(stderr, "  Running mode: %s\n", mode ? mode : "(none)");
+    fprintf(stderr, "==============================================================\n\n");
     fflush(stderr);
 }
 
@@ -120,7 +120,7 @@ int create_listen_socket(const char *ip, int port, int backlog, int reuse_port)
 
     fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
-        LOGE(NULL, "socket() 失败: %s", strerror(errno));
+        LOGE(NULL, "socket() failed: %s", strerror(errno));
         return -1;
     }
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
@@ -135,18 +135,18 @@ int create_listen_socket(const char *ip, int port, int backlog, int reuse_port)
     if (!ip || strcmp(ip, "0.0.0.0") == 0)
         addr.sin_addr.s_addr = htonl(INADDR_ANY);
     else if (inet_pton(AF_INET, ip, &addr.sin_addr) != 1) {
-        LOGE(NULL, "非法 IP: %s", ip);
+        LOGE(NULL, "invalid IP: %s", ip);
         close(fd);
         return -1;
     }
 
     if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-        LOGE(NULL, "bind(%s:%d) 失败: %s", ip ? ip : "0.0.0.0", port, strerror(errno));
+        LOGE(NULL, "bind(%s:%d) failed: %s", ip ? ip : "0.0.0.0", port, strerror(errno));
         close(fd);
         return -1;
     }
     if (listen(fd, backlog) < 0) {
-        LOGE(NULL, "listen() 失败: %s", strerror(errno));
+        LOGE(NULL, "listen() failed: %s", strerror(errno));
         close(fd);
         return -1;
     }
@@ -227,7 +227,7 @@ int send_fd(int sock, int fd_to_send)
     msg.msg_controllen = CMSG_SPACE(sizeof(int));
 
     if (sendmsg(sock, &msg, 0) < 0) {
-        LOGE(F_10, "sendmsg(SCM_RIGHTS) 失败: %s", strerror(errno));
+        LOGE(F_10, "sendmsg(SCM_RIGHTS) failed: %s", strerror(errno));
         return -1;
     }
     return 0;
@@ -255,7 +255,7 @@ int recv_fd(int sock)
     n = recvmsg(sock, &msg, 0);
     if (n <= 0) {
         if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
-            LOGE(F_10, "recvmsg 失败: %s", strerror(errno));
+            LOGE(F_10, "recvmsg failed: %s", strerror(errno));
         return -1;
     }
     for (cmsg = CMSG_FIRSTHDR(&msg); cmsg; cmsg = CMSG_NXTHDR(&msg, cmsg)) {

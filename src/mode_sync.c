@@ -39,8 +39,8 @@ static void sync_send_file(room_t *room, conn_t *c)
 
     c->file_fd = open(c->file_path, O_RDONLY);
     if (c->file_fd < 0) {
-        LOGE(F_15, "打开文件失败: %s (%s)", c->file_path, strerror(errno));
-        room_push_text(room, c->slot, "ERR 服务器无法打开该文件\n");
+        LOGE(F_15, "cannot open file: %s (%s)", c->file_path, strerror(errno));
+        room_push_text(room, c->slot, "ERR server cannot open that file\n");
         return;
     }
     for (;;) {
@@ -59,7 +59,7 @@ static void sync_send_file(room_t *room, conn_t *c)
         }
         if (n < 0 && errno == EINTR)
             continue;
-        LOGE(F_15, "sendfile 失败: %s", strerror(errno));
+        LOGE(F_15, "sendfile failed: %s", strerror(errno));
         break;
     }
     close(c->file_fd);
@@ -70,7 +70,7 @@ static void sync_send_file(room_t *room, conn_t *c)
         long long el = now_ms() - start;
         if (el <= 0)
             el = 1;
-        LOGI(F_15, "文件传输完成(同步模式): %s 发送 %llu 字节 耗时 %lldms 速率 %.2f MB/s 方式=sendfile() 零拷贝",
+        LOGI(F_15, "file transfer done (sync mode): %s sent %llu bytes in %lldms (%.2f MB/s) method=sendfile() zero-copy",
              c->file_path, total, el,
              ((double)total / (1024.0 * 1024.0)) / ((double)el / 1000.0));
     }
@@ -84,7 +84,7 @@ static void *sync_conn_thread(void *argp)
     room_t *room = a->room;
     int fd = c->fd;
 
-    LOGD(F_02, "连接线程启动: tid=%lu fd=%d slot=%d",
+    LOGD(F_02, "connection thread started: tid=%lu fd=%d slot=%d",
          (unsigned long)pthread_self(), fd, c->slot);
 
     for (;;) {
@@ -192,7 +192,7 @@ static void *sync_conn_thread(void *argp)
             sync_send_file(room, c);
     }
 
-    LOGD(F_02, "连接线程结束: fd=%d slot=%d", fd, c->slot);
+    LOGD(F_02, "connection thread finished: fd=%d slot=%d", fd, c->slot);
     close(fd);
     room_free_client(room, c->slot);
     conn_pool_release(a->pool, c);
@@ -231,11 +231,11 @@ int run_mode_sync(const server_opts_t *o)
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 
-    LOGI(F_04, "同步网络服务已启动: 监听 %s:%d  模型=阻塞accept + 一连接一线程 + 阻塞read/write",
+    LOGI(F_04, "sync network server started: listening on %s:%d model=blocking accept + one thread per connection + blocking read/write",
          o->ip ? o->ip : "0.0.0.0", o->port);
-    LOGI(F_02, "每个新连接都会 pthread_create 一个线程处理");
+    LOGI(F_02, "each new connection spawns one handler thread via pthread_create");
     if (o->heartbeat > 0)
-        LOGI(F_12, "心跳已启用: 每 %d ms 推送一次", o->heartbeat);
+        LOGI(F_12, "heartbeat enabled: pushed every %d ms", o->heartbeat);
 
     last_hb = now_ms();
     poll_ms = 500;
@@ -253,7 +253,7 @@ int run_mode_sync(const server_opts_t *o)
         if (o->heartbeat > 0 && now_ms() - last_hb >= o->heartbeat) {
             int sent = room_heartbeat(room, (int)getpid());
             last_hb = now_ms();
-            LOGD(F_12, "心跳已推送: %d 个在线连接", sent);
+            LOGD(F_12, "heartbeat pushed to %d online connections", sent);
         }
 
         /* 用 poll 加超时，保证 Ctrl+C 能及时响应 */
@@ -270,14 +270,14 @@ int run_mode_sync(const server_opts_t *o)
         if (cfd < 0) {
             if (errno == EINTR)
                 continue;
-            LOGW(F_04, "accept 失败: %s", strerror(errno));
+            LOGW(F_04, "accept failed: %s", strerror(errno));
             continue;
         }
         set_sock_opt_keepalive(cfd);
 
         slot = room_alloc_client(room, (int)getpid());
         if (slot < 0) {
-            LOGW(F_18, "聊天室连接槽位已满，拒绝新连接");
+            LOGW(F_18, "chat room is full, rejecting new connection");
             close(cfd);
             continue;
         }
@@ -303,18 +303,18 @@ int run_mode_sync(const server_opts_t *o)
         a->delay_ms = o->delay_ms;
 
         if (pthread_create(&tid, &attr, sync_conn_thread, a) != 0) {
-            LOGE(F_02, "pthread_create 失败: %s", strerror(errno));
+            LOGE(F_02, "pthread_create failed: %s", strerror(errno));
             conn_pool_release(&pool, c);
             room_free_client(room, slot);
             close(cfd);
             free(a);
             continue;
         }
-        LOGD(F_02, "已为 fd=%d 创建处理线程 (slot=%d)", cfd, slot);
+        LOGD(F_02, "spawned handler thread for fd=%d (slot=%d)", cfd, slot);
     }
 
     pthread_attr_destroy(&attr);
-    LOGI(F_03, "正在退出同步模式服务");
+    LOGI(F_03, "shutting down sync mode server");
     close(lfd);
     conn_pool_destroy(&pool);
     room_destroy(room);

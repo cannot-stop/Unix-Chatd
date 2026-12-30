@@ -61,14 +61,14 @@ int epoll_core_init(epoll_ctx_t *ctx, room_t *room, int listen_fd, const char *m
     /* [F16] 创建 epoll 实例 */
     ctx->epfd = epoll_create1(EPOLL_CLOEXEC);
     if (ctx->epfd < 0) {
-        LOGE(F_16, "epoll_create1 失败: %s", strerror(errno));
+        LOGE(F_16, "epoll_create1 failed: %s", strerror(errno));
         return -1;
     }
 
     /* 唤醒管道：工作线程 -> I/O 线程 */
     ctx->wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (ctx->wake_fd < 0) {
-        LOGE(F_16, "eventfd 创建失败: %s", strerror(errno));
+        LOGE(F_16, "eventfd failed: %s", strerror(errno));
         return -1;
     }
     memset(&ev, 0, sizeof(ev));
@@ -98,7 +98,7 @@ int epoll_core_init(epoll_ctx_t *ctx, room_t *room, int listen_fd, const char *m
 #endif
         ev.data.ptr = TAG_LISTEN;
         if (epoll_ctl(ctx->epfd, EPOLL_CTL_ADD, listen_fd, &ev) < 0) {
-            LOGE(F_16, "epoll_ctl ADD 监听 fd 失败: %s", strerror(errno));
+            LOGE(F_16, "epoll_ctl ADD listen fd failed: %s", strerror(errno));
             return -1;
         }
     }
@@ -106,10 +106,10 @@ int epoll_core_init(epoll_ctx_t *ctx, room_t *room, int listen_fd, const char *m
     ctx->last_hb_ms = now_ms();
     ctx->last_stat_ms = now_ms();
 
-    LOGI(F_16, "epoll 核心就绪: 模式=%s I/O线程=1 工作线程=%d 连接池=%d 延迟=%dms 心跳=%dms 独占监听=%s",
+    LOGI(F_16, "epoll core ready: mode=%s io_threads=1 workers=%d pool=%d delay=%dms heartbeat=%dms exclusive_listen=%s",
          mode ? mode : "?", threads, pool_capacity, delay_ms, heartbeat_ms,
-         exclusive ? "是" : "否");
-    LOGI(F_05, "异步网络就绪: 非阻塞 socket + epoll_wait 事件驱动");
+         exclusive ? "yes" : "no");
+    LOGI(F_05, "async network ready: non-blocking sockets driven by epoll_wait");
     return 0;
 }
 
@@ -147,7 +147,7 @@ static void core_update_events(epoll_ctx_t *ctx, conn_t *c, int want_out)
     ev.events = EPOLLIN | (want_out ? EPOLLOUT : 0);
     ev.data.ptr = c;
     if (epoll_ctl(ctx->epfd, EPOLL_CTL_MOD, c->fd, &ev) < 0) {
-        LOGW(F_16, "epoll_ctl MOD 失败: %s", strerror(errno));
+        LOGW(F_16, "epoll_ctl MOD failed: %s", strerror(errno));
         return;
     }
     c->want_out = want_out;
@@ -162,9 +162,9 @@ static void core_file_done(epoll_ctx_t *ctx, conn_t *c)
         el = 1;
     mbps = ((double)c->file_bytes / (1024.0 * 1024.0)) / ((double)el / 1000.0);
 
-    LOGI(F_15, "文件传输完成: %s 发送 %llu 字节 耗时 %lldms 速率 %.2f MB/s 方式=%s",
+    LOGI(F_15, "file transfer done: %s sent %llu bytes in %lldms (%.2f MB/s) method=%s",
          c->file_path, c->file_bytes, el, mbps,
-         c->file_copy ? "read/write 普通拷贝" : "sendfile() 零拷贝");
+         c->file_copy ? "read/write copy" : "sendfile() zero-copy");
 
     if (c->file_fd >= 0) {
         close(c->file_fd);
@@ -178,7 +178,7 @@ static void core_file_done(epoll_ctx_t *ctx, conn_t *c)
 
 static void core_file_abort(epoll_ctx_t *ctx, conn_t *c, const char *why)
 {
-    LOGE(F_15, "文件传输中断 (%s): %s", why, strerror(errno));
+    LOGE(F_15, "file transfer aborted (%s): %s", why, strerror(errno));
     if (c->file_fd >= 0) {
         close(c->file_fd);
         c->file_fd = -1;
@@ -197,9 +197,9 @@ static int core_send_file(epoll_ctx_t *ctx, conn_t *c)
         c->file_start_ms = now_ms();
         c->file_bytes = 0;
         if (c->file_fd < 0) {
-            LOGE(F_15, "打开文件失败: %s (%s)", c->file_path, strerror(errno));
+            LOGE(F_15, "cannot open file: %s (%s)", c->file_path, strerror(errno));
             c->pending_file = 0;
-            room_push_text(ctx->room, c->slot, "ERR 服务器无法打开该文件\n");
+            room_push_text(ctx->room, c->slot, "ERR server cannot open that file\n");
             return 0;
         }
     }
@@ -370,13 +370,13 @@ static conn_t *core_add_conn(epoll_ctx_t *ctx, int fd)
 
     slot = room_alloc_client(ctx->room, (int)getpid());
     if (slot < 0) {
-        LOGW(F_18, "聊天室连接槽位已满，拒绝新连接");
+        LOGW(F_18, "chat room is full, rejecting new connection");
         return NULL;
     }
     /* [F06] 从连接池借一个连接对象 */
     c = conn_pool_acquire(&ctx->cpool, 200);
     if (!c) {
-        LOGE(F_06, "连接池已耗尽，拒绝新连接");
+        LOGE(F_06, "connection pool exhausted, rejecting new connection");
         room_free_client(ctx->room, slot);
         return NULL;
     }
@@ -387,14 +387,14 @@ static conn_t *core_add_conn(epoll_ctx_t *ctx, int fd)
     ev.events = EPOLLIN;
     ev.data.ptr = c;
     if (epoll_ctl(ctx->epfd, EPOLL_CTL_ADD, fd, &ev) < 0) {
-        LOGE(F_16, "epoll_ctl ADD 失败: %s", strerror(errno));
+        LOGE(F_16, "epoll_ctl ADD failed: %s", strerror(errno));
         room_free_client(ctx->room, slot);
         conn_pool_release(&ctx->cpool, c);
         return NULL;
     }
     ctx->conns[slot] = c;
     ctx->accepted++;
-    LOGD(F_05, "新连接 fd=%d 使用连接池槽位 slot=%d", fd, slot);
+    LOGD(F_05, "new connection fd=%d uses pool slot=%d", fd, slot);
     return c;
 }
 
@@ -408,14 +408,14 @@ static void core_on_accept(epoll_ctx_t *ctx)
             if (errno == EAGAIN || errno == EWOULDBLOCK)
                 break;
             if (errno == EMFILE || errno == ENFILE)
-                LOGE(F_05, "文件描述符耗尽: %s", strerror(errno));
+                LOGE(F_05, "out of file descriptors: %s", strerror(errno));
             else if (errno != ECONNABORTED)
-                LOGW(F_05, "accept4 返回: %s", strerror(errno));
+                LOGW(F_05, "accept4 returned: %s", strerror(errno));
             break;
         }
         set_sock_opt_keepalive(cfd);
         if (!core_add_conn(ctx, cfd)) {
-            LOGW(F_18, "无法接纳新连接，直接关闭 fd=%d", cfd);
+            LOGW(F_18, "cannot adopt new connection, closing fd=%d", cfd);
             close(cfd);
         }
     }
@@ -543,7 +543,7 @@ static void core_on_read(epoll_ctx_t *ctx, conn_t *c)
         ssize_t n;
 
         if (c->inlen >= sizeof(c->inbuf) - 1) {
-            LOGW(F_05, "单行数据过长，断开连接 fd=%d", c->fd);
+            LOGW(F_05, "line too long, closing fd=%d", c->fd);
             c->closing = 1;
             return;
         }
@@ -580,7 +580,7 @@ int epoll_core_add_ctrl(epoll_ctx_t *ctx, int fd, epoll_ctrl_cb cb)
     ev.events = EPOLLIN;
     ev.data.ptr = TAG_CTRL;
     if (epoll_ctl(ctx->epfd, EPOLL_CTL_ADD, fd, &ev) < 0) {
-        LOGE(F_16, "epoll_ctl ADD 控制通道失败: %s", strerror(errno));
+        LOGE(F_16, "epoll_ctl ADD control channel failed: %s", strerror(errno));
         return -1;
     }
     ctx->ctrl_fd = fd;
@@ -604,20 +604,20 @@ static void core_print_stats(epoll_ctx_t *ctx)
     if (ctx->use_tpool)
         thread_pool_stats(&ctx->tpool, tbuf, sizeof(tbuf));
     else
-        snprintf(tbuf, sizeof(tbuf), "未启用（I/O 线程内联处理）");
+        snprintf(tbuf, sizeof(tbuf), "disabled (handled inline by the I/O thread)");
 
-    LOGI(F_18, "统计[%s]: 已接受=%llu 已关闭=%llu 命令数=%llu 在线=%d",
+    LOGI(F_18, "stats[%s]: accepted=%llu closed=%llu commands=%llu online=%d",
          ctx->mode_name, ctx->accepted, ctx->closed, ctx->lines,
          room_online_count(ctx->room));
-    LOGD(F_06, "连接池: %s", cbuf);
-    LOGD(F_09, "线程池: %s", tbuf);
+    LOGD(F_06, "conn_pool: %s", cbuf);
+    LOGD(F_09, "thread_pool: %s", tbuf);
 }
 
 int epoll_core_run(epoll_ctx_t *ctx, volatile sig_atomic_t *stop)
 {
     struct epoll_event evs[128];
 
-    LOGI(F_16, "进入 epoll 事件循环 (pid=%d)", (int)getpid());
+    LOGI(F_16, "entering epoll event loop (pid=%d)", (int)getpid());
 
     while (!*stop) {
         int n, i;
@@ -626,7 +626,7 @@ int epoll_core_run(epoll_ctx_t *ctx, volatile sig_atomic_t *stop)
         if (n < 0) {
             if (errno == EINTR)
                 continue;
-            LOGE(F_16, "epoll_wait 失败: %s", strerror(errno));
+            LOGE(F_16, "epoll_wait failed: %s", strerror(errno));
             break;
         }
 
@@ -658,7 +658,7 @@ int epoll_core_run(epoll_ctx_t *ctx, volatile sig_atomic_t *stop)
         if (ctx->heartbeat_ms > 0 && now_ms() - ctx->last_hb_ms >= ctx->heartbeat_ms) {
             int sent = room_heartbeat(ctx->room, (int)getpid());
             ctx->last_hb_ms = now_ms();
-            LOGD(F_12, "心跳已推送: %d 个在线连接", sent);
+            LOGD(F_12, "heartbeat pushed to %d online connections", sent);
         }
         if (now_ms() - ctx->last_stat_ms >= 5000) {
             ctx->last_stat_ms = now_ms();
@@ -669,6 +669,6 @@ int epoll_core_run(epoll_ctx_t *ctx, volatile sig_atomic_t *stop)
         core_flush_all(ctx);
     }
 
-    LOGI(F_18, "epoll 事件循环退出 (pid=%d)", (int)getpid());
+    LOGI(F_18, "epoll event loop exited (pid=%d)", (int)getpid());
     return 0;
 }

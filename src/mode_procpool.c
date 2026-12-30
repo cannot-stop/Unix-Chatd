@@ -43,9 +43,9 @@ static void worker_on_ctrl(epoll_ctx_t *ctx)
         int fd = recv_fd(ctx->ctrl_fd);
         if (fd < 0)
             break;              /* EAGAIN：这一批已经取完 */
-        LOGI(F_10, "worker pid=%d 收到 master 派发的连接 fd=%d", (int)getpid(), fd);
+        LOGI(F_10, "worker pid=%d received connection fd=%d from master", (int)getpid(), fd);
         if (epoll_core_adopt(ctx, fd) < 0) {
-            LOGE(F_10, "worker 接纳 fd=%d 失败", fd);
+            LOGE(F_10, "worker failed to adopt fd=%d", fd);
             close(fd);
         }
     }
@@ -67,13 +67,13 @@ static void procpool_worker_main(const server_opts_t *o, int ctrl, room_t *room)
     if (epoll_core_add_ctrl(&ctx, ctrl, worker_on_ctrl) < 0)
         _exit(3);
 
-    LOGI(F_10, "进程池 worker 就绪: pid=%d (等待 master 派发连接)", (int)getpid());
+    LOGI(F_10, "process pool worker ready: pid=%d (waiting for master to dispatch connections)", (int)getpid());
 
     epoll_core_run(&ctx, &g_stop);
 
     epoll_core_destroy(&ctx);
     close(ctrl);
-    LOGI(F_10, "进程池 worker 退出: pid=%d", (int)getpid());
+    LOGI(F_10, "process pool worker exited: pid=%d", (int)getpid());
     _exit(0);
 }
 
@@ -85,12 +85,12 @@ static int spawn_worker(worker_t *w, const server_opts_t *o, room_t *room, int l
     pid_t p;
 
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) < 0) {
-        LOGE(F_10, "socketpair 失败: %s", strerror(errno));
+        LOGE(F_10, "socketpair failed: %s", strerror(errno));
         return -1;
     }
     p = fork();
     if (p < 0) {
-        LOGE(F_03, "fork 失败: %s", strerror(errno));
+        LOGE(F_03, "fork failed: %s", strerror(errno));
         close(sv[0]);
         close(sv[1]);
         return -1;
@@ -142,14 +142,14 @@ int run_mode_procpool(const server_opts_t *o)
     signal(SIGTERM, on_signal);
     signal(SIGPIPE, SIG_IGN);
 
-    LOGI(F_10, "进程池启动: 预创建 %d 个 worker 进程, master 统一 accept %s:%d",
+    LOGI(F_10, "process pool started: pre-creating %d workers, master accepts on %s:%d",
          nworkers, o->ip ? o->ip : "0.0.0.0", o->port);
-    LOGI(F_03, "多进程模型: master pid=%d 负责 accept + 派发, 聊天室状态在共享内存中",
+    LOGI(F_03, "multiprocess model: master pid=%d accepts and dispatches; chat room state lives in shared memory",
          (int)getpid());
 
     for (i = 0; i < nworkers; i++) {
         if (spawn_worker(&workers[i], o, room, lfd) == 0)
-            LOGI(F_10, "进程池 worker #%d pid=%d 已就绪 (控制套接字 fd=%d)",
+            LOGI(F_10, "process pool worker #%d pid=%d ready (control socket fd=%d)",
                  i + 1, (int)workers[i].pid, workers[i].ctrl);
     }
 
@@ -165,7 +165,7 @@ int run_mode_procpool(const server_opts_t *o)
                 break;
             for (i = 0; i < nworkers; i++) {
                 if (workers[i].alive && workers[i].pid == p) {
-                    LOGW(F_03, "worker pid=%d 已退出，正在重启 (已派发连接 %llu 个)",
+                    LOGW(F_03, "worker pid=%d exited, respawning (had dispatched %llu connections)",
                          (int)p, workers[i].dispatched);
                     room_reap_pid(room, (int)p);
                     if (workers[i].ctrl >= 0)
@@ -184,7 +184,7 @@ int run_mode_procpool(const server_opts_t *o)
         pfd.revents = 0;
         pr = poll(&pfd, 1, 500);
         if (pr <= 0 || !(pfd.revents & POLLIN)) {
-            LOGD(F_10, "master 统计: 在线=%d 消息=%lld",
+            LOGD(F_10, "master stats: online=%d msgs=%lld",
                  room_online_count(room), room_msg_count(room));
             continue;
         }
@@ -193,7 +193,7 @@ int run_mode_procpool(const server_opts_t *o)
         if (cfd < 0) {
             if (errno == EINTR)
                 continue;
-            LOGW(F_10, "accept 失败: %s", strerror(errno));
+            LOGW(F_10, "accept failed: %s", strerror(errno));
             continue;
         }
         set_sock_opt_keepalive(cfd);
@@ -204,22 +204,22 @@ int run_mode_procpool(const server_opts_t *o)
             if (workers[pick].alive && workers[pick].ctrl >= 0) {
                 if (send_fd(workers[pick].ctrl, cfd) == 0)
                     break;
-                LOGW(F_10, "派发给 worker pid=%d 失败，改投下一个", (int)workers[pick].pid);
+                LOGW(F_10, "dispatch to worker pid=%d failed, trying next worker", (int)workers[pick].pid);
                 pick = -1;
             }
         }
         if (pick >= 0 && try < nworkers) {
             workers[pick].dispatched++;
             rr = (pick + 1) % nworkers;
-            LOGI(F_10, "连接 fd=%d 已通过 SCM_RIGHTS 派发给 worker pid=%d (该 worker 累计 %llu 个)",
+            LOGI(F_10, "connection fd=%d dispatched to worker pid=%d via SCM_RIGHTS (worker total %llu)",
                  cfd, (int)workers[pick].pid, workers[pick].dispatched);
         } else {
-            LOGE(F_10, "没有可用的 worker，关闭连接 fd=%d", cfd);
+            LOGE(F_10, "no worker available, closing connection fd=%d", cfd);
         }
         close(cfd);     /* fd 已经通过 SCM_RIGHTS 复制到 worker，主进程这份可以关掉 */
     }
 
-    LOGI(F_03, "收到退出信号，正在终止 %d 个 worker", nworkers);
+    LOGI(F_03, "shutdown requested, terminating %d workers", nworkers);
     for (i = 0; i < nworkers; i++) {
         if (workers[i].alive && workers[i].pid > 0)
             kill(workers[i].pid, SIGTERM);
@@ -235,6 +235,6 @@ int run_mode_procpool(const server_opts_t *o)
 
     close(lfd);
     room_destroy(room);
-    LOGI(F_10, "进程池已退出");
+    LOGI(F_10, "process pool exited");
     return 0;
 }

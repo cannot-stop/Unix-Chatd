@@ -46,12 +46,12 @@ int run_mode_thread(const server_opts_t *o)
     signal(SIGTERM, on_signal);
     signal(SIGPIPE, SIG_IGN);
 
-    LOGI(F_01, "服务已启动: 监听 %s:%d  (Ctrl+C 退出)",
+    LOGI(F_01, "server started: listening on %s:%d (Ctrl+C to stop)",
          o->ip ? o->ip : "0.0.0.0", o->port);
 
     epoll_core_run(&ctx, &g_stop);
 
-    LOGI(F_03, "正在退出: 清理连接池/线程池/共享内存");
+    LOGI(F_03, "shutting down: cleaning up pools and shared memory");
     epoll_core_destroy(&ctx);
     close(lfd);
     room_destroy(room);
